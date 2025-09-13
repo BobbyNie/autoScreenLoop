@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>多屏幕监控管理</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>多屏幕监控管理器</h1>
+            <div class="header-actions">
+                <button id="exportConfig" class="btn btn-secondary">导出配置</button>
+                <button id="importConfig" class="btn btn-secondary">导入配置</button>
+                <input type="file" id="importFile" accept=".json" style="display: none;">
+            </div>
+        </header>
+
+        <div class="global-controls">
+            <button id="startAll" class="btn btn-primary">启动所有屏幕轮播</button>
+            <button id="stopAll" class="btn btn-danger">停止所有屏幕轮播</button>
+            <button id="addScreen" class="btn btn-success">添加屏幕</button>
+        </div>
+
+        <div class="screens-container" id="screensContainer">
+            <!-- 屏幕配置项将动态生成 -->
+        </div>
+
+        <div class="status-bar">
+            <span id="statusText">就绪</span>
+        </div>
+    </div>
+
+    <!-- 添加网页模态框 -->
+    <div id="addUrlModal" class="modal">
+        <div class="modal-content">
+            <span class="close">&times;</span>
+            <h3>添加网页</h3>
+            <input type="url" id="newUrl" placeholder="输入网页URL" required>
+            <div class="modal-actions">
+                <button id="confirmAddUrl" class="btn btn-primary">添加</button>
+                <button id="cancelAddUrl" class="btn btn-secondary">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="popup.js"></script>
+</body>
+</html>

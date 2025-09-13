@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "多屏幕监控轮播管理器",
+  "version": "1.0.0",
+  "description": "管理多个屏幕的监控画面轮播显示",
+  "permissions": [
+    "storage",
+    "tabs",
+    "windows",
+    "activeTab",
+    "scripting",
+    "system.display"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "多屏幕监控管理"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["fullscreen.html"],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}

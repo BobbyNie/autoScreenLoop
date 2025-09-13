@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>监控屏幕</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: #000;
+            color: #fff;
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+            cursor: none;
+        }
+        
+        .loading-container {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: linear-gradient(45deg, #1a1a1a, #2d2d2d);
+        }
+        
+        .loading-spinner {
+            width: 60px;
+            height: 60px;
+            border: 4px solid #333;
+            border-top: 4px solid #007bff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+        
+        .loading-text {
+            font-size: 18px;
+            color: #ccc;
+            text-align: center;
+        }
+        
+        .screen-info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 5px;
+            font-size: 14px;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        
+        .screen-info.show {
+            opacity: 1;
+        }
+        
+        .content-frame {
+            width: 100vw;
+            height: 100vh;
+            border: none;
+            display: none;
+        }
+        
+        .error-container {
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: #1a1a1a;
+            color: #ff6b6b;
+            text-align: center;
+            padding: 40px;
+        }
+        
+        .error-icon {
+            font-size: 64px;
+            margin-bottom: 20px;
+        }
+        
+        .error-title {
+            font-size: 24px;
+            margin-bottom: 10px;
+        }
+        
+        .error-message {
+            font-size: 16px;
+            color: #ccc;
+            margin-bottom: 20px;
+        }
+        
+        .retry-button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        .retry-button:hover {
+            background: #0056b3;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+    </style>
+</head>
+<body>
+    <div class="loading-container" id="loadingContainer">
+        <div class="loading-spinner"></div>
+        <div class="loading-text">正在加载监控内容...</div>
+    </div>
+    
+    <div class="screen-info" id="screenInfo">
+        <div>屏幕: <span id="screenName">-</span></div>
+        <div>状态: <span id="screenStatus">-</span></div>
+        <div>当前页面: <span id="currentUrl">-</span></div>
+        <div>轮播间隔: <span id="rotationInterval">-</span>秒</div>
+    </div>
+    
+    <iframe class="content-frame" id="contentFrame"></iframe>
+    
+    <div class="error-container" id="errorContainer">
+        <div class="error-icon">⚠️</div>
+        <div class="error-title">加载失败</div>
+        <div class="error-message" id="errorMessage">无法加载指定的网页内容</div>
+        <button class="retry-button" id="retryButton">重试</button>
+    </div>
+
+    <script>
+        class FullscreenController {
+            constructor() {
+                this.screenId = null;
+                this.currentUrl = null;
+                this.screenConfig = null;
+                this.retryCount = 0;
+                this.maxRetries = 3;
+                this.init();
+            }
+
+            init() {
+                // 从URL参数获取屏幕ID
+                const urlParams = new URLSearchParams(window.location.search);
+                this.screenId = urlParams.get('screenId');
+                
+                if (!this.screenId) {
+                    this.showError('缺少屏幕ID参数');
+                    return;
+                }
+
+                // 监听来自background的消息
+                this.setupMessageListeners();
+                
+                // 请求屏幕配置
+                this.requestScreenConfig();
+                
+                // 进入全屏模式
+                this.enterFullscreen();
+                
+                // 设置定期更新屏幕信息
+                this.startInfoUpdater();
+                
+                // 监听iframe加载事件
+                this.setupIframeListeners();
+            }
+
+            setupMessageListeners() {
+                window.addEventListener('message', (event) => {
+                    if (event.data.type === 'screenConfig') {
+                        this.handleScreenConfig(event.data.config);
+                    } else if (event.data.type === 'loadUrl') {
+                        this.loadUrl(event.data.url);
+                    } else if (event.data.type === 'updateStatus') {
+                        this.updateScreenInfo(event.data.status);
+                    }
+                });
+            }
+
+            requestScreenConfig() {
+                // 向parent window请求屏幕配置
+                if (window.parent !== window) {
+                    window.parent.postMessage({
+                        type: 'requestScreenConfig',
+                        screenId: this.screenId
+                    }, '*');
+                }
+            }
+
+            handleScreenConfig(config) {
+                this.screenConfig = config;
+                
+                if (!config || !config.urls || config.urls.length === 0) {
+                    this.showError('屏幕配置无效或没有配置网页');
+                    return;
+                }
+
+                // 加载第一个URL
+                this.loadUrl(config.urls[0]);
+                this.updateScreenInfo({
+                    name: config.name,
+                    status: config.status,
+                    currentUrl: config.urls[0],
+                    interval: config.interval
+                });
+            }
+
+            loadUrl(url) {
+                if (!url) return;
+                
+                this.currentUrl = url;
+                this.retryCount = 0;
+                
+                // 显示加载状态
+                this.showLoading();
+                
+                // 设置iframe源
+                const iframe = document.getElementById('contentFrame');
+                iframe.onload = () => this.handleIframeLoad();
+                iframe.onerror = () => this.handleIframeError();
+                
+                // 设置加载超时
+                setTimeout(() => {
+                    if (document.getElementById('loadingContainer').style.display !== 'none') {
+                        this.handleIframeError();
+                    }
+                }, 15000); // 15秒超时
+                
+                iframe.src = url;
+            }
+
+            handleIframeLoad() {
+                // 隐藏加载界面，显示内容
+                document.getElementById('loadingContainer').style.display = 'none';
+                document.getElementById('errorContainer').style.display = 'none';
+                document.getElementById('contentFrame').style.display = 'block';
+                
+                // 短暂显示屏幕信息
+                this.showScreenInfo();
+                
+                // 尝试优化iframe内容
+                this.optimizeIframeContent();
+            }
+
+            handleIframeError() {
+                this.retryCount++;
+                
+                if (this.retryCount <= this.maxRetries) {
+                    // 重试加载
+                    setTimeout(() => {
+                        this.loadUrl(this.currentUrl);
+                    }, 2000);
+                } else {
+                    // 显示错误界面
+                    this.showError(`无法加载网页: ${this.currentUrl}`);
+                }
+            }
+
+            optimizeIframeContent() {
+                try {
+                    const iframe = document.getElementById('contentFrame');
+                    const iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
+                    
+                    // 注入优化样式
+                    const style = iframeDoc.createElement('style');
+                    style.textContent = `
+                        body { 
+                            overflow: hidden !important; 
+                            margin: 0 !important; 
+                            padding: 0 !important; 
+                        }
+                        html { 
+                            overflow: hidden !important; 
+                        }
+                        ::-webkit-scrollbar { 
+                            display: none !important; 
+                        }
+                    `;
+                    iframeDoc.head.appendChild(style);
+                    
+                } catch (error) {
+                    // 跨域限制，无法访问iframe内容
+                    console.log('无法优化iframe内容（跨域限制）');
+                }
+            }
+
+            showLoading() {
+                document.getElementById('loadingContainer').style.display = 'flex';
+                document.getElementById('errorContainer').style.display = 'none';
+                document.getElementById('contentFrame').style.display = 'none';
+            }
+
+            showError(message) {
+                document.getElementById('errorMessage').textContent = message;
+                document.getElementById('loadingContainer').style.display = 'none';
+                document.getElementById('contentFrame').style.display = 'none';
+                document.getElementById('errorContainer').style.display = 'flex';
+            }
+
+            updateScreenInfo(info) {
+                if (info.name) document.getElementById('screenName').textContent = info.name;
+                if (info.status) document.getElementById('screenStatus').textContent = this.getStatusText(info.status);
+                if (info.currentUrl) document.getElementById('currentUrl').textContent = this.truncateUrl(info.currentUrl);
+                if (info.interval) document.getElementById('rotationInterval').textContent = info.interval;
+            }
+
+            showScreenInfo() {
+                const infoElement = document.getElementById('screenInfo');
+                infoElement.classList.add('show');
+                
+                // 3秒后自动隐藏
+                setTimeout(() => {
+                    infoElement.classList.remove('show');
+                }, 3000);
+            }
+
+            getStatusText(status) {
+                const statusMap = {
+                    'running': '运行中',
+                    'paused': '已暂停',
+                    'stopped': '已停止'
+                };
+                return statusMap[status] || '未知';
+            }
+
+            truncateUrl(url) {
+                if (url.length > 50) {
+                    return url.substring(0, 47) + '...';
+                }
+                return url;
+            }
+
+            enterFullscreen() {
+                if (document.documentElement.requestFullscreen) {
+                    document.documentElement.requestFullscreen().catch(() => {
+                        console.log('无法进入全屏模式');
+                    });
+                }
+            }
+
+            startInfoUpdater() {
+                // 每5秒更新一次屏幕信息
+                setInterval(() => {
+                    if (window.parent !== window) {
+                        window.parent.postMessage({
+                            type: 'requestStatus',
+                            screenId: this.screenId
+                        }, '*');
+                    }
+                }, 5000);
+            }
+
+            retryLoad() {
+                this.retryCount = 0;
+                this.loadUrl(this.currentUrl);
+            }
+        }
+
+        // 初始化控制器
+        window.fullscreenController = new FullscreenController();
+        
+        // 设置重试按钮事件
+        document.getElementById('retryButton').addEventListener('click', () => {
+            if (window.fullscreenController) {
+                window.fullscreenController.retryLoad();
+            }
+        });
+
+        // 防止用户意外操作
+        document.addEventListener('keydown', (e) => {
+            // 禁用F11, Escape等键
+            if (['F11', 'Escape', 'F5'].includes(e.key) || 
+                (e.ctrlKey && ['r', 'R', 'w', 'W'].includes(e.key))) {
+                e.preventDefault();
+                return false;
+            }
+        });
+
+        // 禁用右键菜单
+        document.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            return false;
+        });
+
+        // 监听全屏变化
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement) {
+                // 意外退出全屏，尝试重新进入
+                setTimeout(() => {
+                    if (window.fullscreenController) {
+                        window.fullscreenController.enterFullscreen();
+                    }
+                }, 500);
+            }
+        });
+    </script>
+</body>
+</html>
